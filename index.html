@@ -12,7 +12,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<p>Move to lead the spider. Click to shoot a web. Press C to clear.</p>
+<p>The spider creeps after your mouse. Click to shoot a web and pull it there. Press C to clear.</p>
 <script>
 const c = document.getElementById('c'), x = c.getContext('2d');
 let W, H;
@@ -27,7 +27,7 @@ addEventListener('resize', resize); resize();
 
 const mouse = {x:W/2, y:H/2};
 const spider = {x:W/2, y:H/2, a:-Math.PI/2};
-let shots = [], webs = [];
+let shots = [], webs = [], pull = null;
 
 // 8 legs: [side, angle from heading, reach]
 const legs = [];
@@ -39,7 +39,8 @@ addEventListener('pointermove', e => { mouse.x=e.clientX; mouse.y=e.clientY; });
 addEventListener('pointerdown', e => {
   mouse.x=e.clientX; mouse.y=e.clientY;
   spider.a = Math.atan2(mouse.y-spider.y, mouse.x-spider.x);
-  shots.push({x0:spider.x, y0:spider.y, x1:mouse.x, y1:mouse.y, t:0});
+  pull = null;
+  shots = [{x0:spider.x, y0:spider.y, x1:mouse.x, y1:mouse.y, t:0}];
 });
 addEventListener('keydown', e => { if(e.key.toLowerCase()==='c') webs=[]; });
 
@@ -71,11 +72,20 @@ function drawWeb(w){
 }
 
 function moveSpider(){
-  const dx=mouse.x-spider.x, dy=mouse.y-spider.y, d=Math.hypot(dx,dy);
-  if(d<30) return;
+  const goal = pull || mouse;
+  const dx=goal.x-spider.x, dy=goal.y-spider.y, d=Math.hypot(dx,dy);
+  if(pull){
+    // reel in along the silk, gathering speed
+    pull.v=Math.min(11, pull.v+.35);
+    const step=Math.min(d,pull.v);
+    if(d>0){ spider.x+=dx/d*step; spider.y+=dy/d*step; spider.a=Math.atan2(dy,dx); }
+    if(d<=pull.v) pull=null;
+    return;
+  }
+  if(shots.length || d<30) return;
   const want=Math.atan2(dy,dx);
   spider.a += Math.atan2(Math.sin(want-spider.a), Math.cos(want-spider.a))*.12;
-  const v=Math.min(6,(d-30)*.05);
+  const v=Math.min(1.6,(d-30)*.02);
   spider.x+=dx/d*v; spider.y+=dy/d*v;
 }
 
@@ -84,6 +94,11 @@ function drawLegs(){
   for(const l of legs){
     const a=spider.a+l.ang;
     const hx=spider.x+Math.cos(a)*l.r, hy=spider.y+Math.sin(a)*l.r;
+    if(pull){ // legs tuck and trail while swinging
+      const tx=spider.x+Math.cos(a)*l.r*.75-Math.cos(spider.a)*18;
+      const ty=spider.y+Math.sin(a)*l.r*.75-Math.sin(spider.a)*18;
+      l.fx+=(tx-l.fx)*.45; l.fy+=(ty-l.fy)*.45; l.t=1;
+    }
     if(l.t>=1 && Math.hypot(hx-l.fx,hy-l.fy)>30 && !stepping[1-l.group]){
       l.t=0; l.sx=l.fx; l.sy=l.fy;
       l.tx=hx+Math.cos(spider.a)*14; l.ty=hy+Math.sin(spider.a)*14;
@@ -133,12 +148,15 @@ function frame(){
     const px=s.x0+(s.x1-s.x0)*s.t, py=s.y0+(s.y1-s.y0)*s.t;
     line([spider.x,spider.y,px,py], 2, '#e6eeff');
     oval(px,py,5,5,'#fff');
+    if(s.t===1) pull={x:s.x1, y:s.y1, v:0};
     if(s.t===1) webs.push({x:s.x1, y:s.y1, grow:0, life:3,
       spokes:Array.from({length:10},(_,i)=>({a:i*Math.PI/5+Math.random()*.3, r:55+Math.random()*40}))});
   });
   shots=shots.filter(s=>s.t<1);
 
-  moveSpider(); drawLegs(); drawBody();
+  moveSpider();
+  if(pull) line([spider.x,spider.y,pull.x,pull.y], 2, '#e6eeff');
+  drawLegs(); drawBody();
   requestAnimationFrame(frame);
 }
 frame();
